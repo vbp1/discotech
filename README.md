@@ -28,8 +28,9 @@ and a viewer, plus your Claude and Codex usage limits in the status bar. Styled 
   your version, load the one from disk or save yours under another name; a save never overwrites a
   newer file without asking.
 - **Usage limits** — Claude (5-hour and weekly windows), Codex, and Z.ai (GLM Coding Plan, from the
-  Claude Code provider settings file `~/.claude/settings-*.json` that points at Z.ai), read with
-  the logins of the `claude` and `codex` CLIs in the distro's home. Right-click the widget to turn
+  Claude Code provider settings file `~/.claude/settings-*.json` that points at Z.ai), and Kimi
+  (5-hour and monthly windows, from the Codex profile `~/.codex/kimi.config.toml`), read with the
+  logins of the `claude` and `codex` CLIs in the distro's home. Right-click the widget to turn
   individual checks off.
 
 ## Requirements

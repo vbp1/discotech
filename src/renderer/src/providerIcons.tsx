@@ -36,3 +36,13 @@ export function ZaiIcon({ size = 14 }: { size?: number }): React.JSX.Element {
     </svg>
   )
 }
+
+// A plain "K" badge in the style of the Z.ai one.
+export function KimiIcon({ size = 14 }: { size?: number }): React.JSX.Element {
+  return (
+    <svg height={size} width={size} viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-label="Kimi">
+      <rect x="1.5" y="1.5" width="21" height="21" rx="5" fill="none" stroke="currentColor" strokeWidth="2" opacity="0.5" />
+      <path d="M8.5 7v10M16 7l-7.5 6M11 11l5 6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}

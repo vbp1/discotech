@@ -1,7 +1,7 @@
 import { RefreshCw, TriangleAlert } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ProviderUsage, UsageProviderId, UsageReport, UsageWindow } from '../../shared/api'
-import { ClaudeIcon, OpenAIIcon, ZaiIcon } from './providerIcons'
+import { ClaudeIcon, KimiIcon, OpenAIIcon, ZaiIcon } from './providerIcons'
 import { errorText } from './errors'
 
 const REFRESH_INTERVAL_MS = 5 * 60_000
@@ -14,7 +14,8 @@ type ProviderInfo = { id: UsageProviderId; name: string; icon: (props: { size?: 
 const PROVIDERS: readonly ProviderInfo[] = [
   { id: 'claude', name: 'Claude', icon: ClaudeIcon },
   { id: 'codex', name: 'Codex', icon: OpenAIIcon },
-  { id: 'zai', name: 'Z.ai', icon: ZaiIcon }
+  { id: 'zai', name: 'Z.ai', icon: ZaiIcon },
+  { id: 'kimi', name: 'Kimi', icon: KimiIcon }
 ]
 
 type State =
@@ -163,7 +164,7 @@ export function UsageStatus({ distro }: Props): React.JSX.Element | null {
       )
     const w = tightest(usage.windows)
     return (
-      <span className={`usage-chip ${level(w.usedPercent)}`} title={`${p.name} · ${w.label}: ${w.usedPercent}%`}>
+      <span className={`usage-chip ${level(w.usedPercent)}`} title={`${p.name} · ${w.label}: ${Math.round(w.usedPercent)}%`}>
         <p.icon /> {Math.round(w.usedPercent)}% <span className="usage-left">{timeLeft(w.resetsAt, now)}</span>
       </span>
     )
@@ -213,7 +214,7 @@ export function UsageStatus({ distro }: Props): React.JSX.Element | null {
       <button
         className="usage-compact"
         onClick={() => setOpen(!open)}
-        title="Лимиты Claude, Codex и Z.ai. Правый клик — включить или отключить отдельные проверки."
+        title="Лимиты Claude, Codex, Z.ai и Kimi. Правый клик — включить или отключить отдельные проверки."
       >
         <span className="usage-used">Used</span>
         {state.status === 'failed' && !report ? (

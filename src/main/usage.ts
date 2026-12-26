@@ -4,6 +4,7 @@
 // request follows the official zai-coding-plugins glm-plan-usage skill (query-usage.mjs).
 import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
+import { parse as parseToml, TomlError } from 'smol-toml'
 import type { ProviderUsage, UsageProviderId, UsageReport, UsageWindow } from '../shared/api'
 import { runInWsl, toUnc } from './wsl'
 
@@ -11,6 +12,7 @@ const CLAUDE_USAGE_URL = 'https://api.anthropic.com/api/oauth/usage'
 const CODEX_USAGE_URL = 'https://chatgpt.com/backend-api/wham/usage'
 const ZAI_QUOTA_PATH = '/api/monitor/usage/quota/limit'
 const ZAI_ORIGINS = new Set(['https://api.z.ai', 'https://open.bigmodel.cn', 'https://dev.bigmodel.cn'])
+const KIMI_ORIGINS = new Set(['https://api.kimi.ai', 'https://api.kimi.com'])
 const REQUEST_TIMEOUT_MS = 15_000
 const SESSION_SECONDS = 5 * 3600
 const WEEK_SECONDS = 7 * 24 * 3600
@@ -29,14 +31,17 @@ async function linuxHome(distro: string): Promise<string> {
   return home
 }
 
-async function readJson(file: string): Promise<Record<string, unknown>> {
-  let raw: string
+async function readLogin(file: string): Promise<string> {
   try {
-    raw = await readFile(file, 'utf8')
+    return await readFile(file, 'utf8')
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error(`Файл входа не найден: ${file}`)
     throw error
   }
+}
+
+async function readJson(file: string): Promise<Record<string, unknown>> {
+  const raw = await readLogin(file)
   try {
     return JSON.parse(raw) as Record<string, unknown>
   } catch (error) {
@@ -231,12 +236,63 @@ async function zaiUsage(home: string, distro: string): Promise<ProviderUsage> {
   }
 }
 
-const USAGE_PROVIDERS: readonly UsageProviderId[] = ['claude', 'codex', 'zai']
+async function readToml(file: string): Promise<Record<string, unknown>> {
+  const raw = await readLogin(file)
+  try {
+    return parseToml(raw)
+  } catch (error) {
+    if (!(error instanceof TomlError)) throw error
+    // The rest of the message quotes the file, which holds the key.
+    const reason = error.message.split('\n', 1)[0]
+    throw new Error(`Файл входа ${file} не читается как TOML: ${reason} (строка ${error.line}, столбец ${error.column})`)
+  }
+}
+
+// Kimi Code is used through Codex: its profile ~/.codex/kimi.config.toml holds the address and the key.
+async function kimiUsage(home: string, distro: string): Promise<ProviderUsage> {
+  const source = toUnc(distro, path.posix.join(home, '.codex/kimi.config.toml'))
+  try {
+    const config = await readToml(source)
+    const providers = config.model_providers as Record<string, Record<string, unknown> | undefined> | undefined
+    const baseUrl = providers?.kimi?.base_url
+    const token = providers?.kimi?.experimental_bearer_token
+    if (typeof baseUrl !== 'string' || typeof token !== 'string' || !baseUrl || !token) {
+      throw new Error(`В ${source} нет base_url или experimental_bearer_token в разделе [model_providers.kimi]. Лимиты не запрошены.`)
+    }
+    if (!URL.canParse(baseUrl) || !KIMI_ORIGINS.has(new URL(baseUrl).origin)) {
+      throw new Error(
+        `base_url в ${source} — "${baseUrl}", ожидается адрес Kimi (${[...KIMI_ORIGINS].join(', ')}). Лимиты не запрошены.`
+      )
+    }
+    const data = await getJson(
+      `${baseUrl.replace(/\/+$/, '')}/usages`,
+      { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      `Ключ Kimi не принят: обновите experimental_bearer_token в ${source}`
+    )
+    const usages = data.usages as Record<string, { used_ratio?: unknown; reset_time?: unknown } | null> | null | undefined
+    const windows: UsageWindow[] = []
+    const fixed: [string, string][] = [
+      ['limit_5h', '5 часов'],
+      ['limit_month_total', 'Месяц']
+    ]
+    for (const [key, label] of fixed) {
+      const raw = usages?.[key]
+      if (!raw) continue
+      windows.push({ label, usedPercent: percent(raw.used_ratio, `${key}.used_ratio`) * 100, resetsAt: parseTime(raw.reset_time) })
+    }
+    if (windows.length === 0) throw unexpected('usages', usages)
+    return { status: 'ok', plan: null, windows, source, fetchedAt: Date.now() }
+  } catch (error) {
+    return { status: 'error', message: (error as Error).message, source, fetchedAt: Date.now() }
+  }
+}
+
+const USAGE_PROVIDERS: readonly UsageProviderId[] = ['claude', 'codex', 'zai', 'kimi']
 
 export async function getUsage(distro: string, disabled: UsageProviderId[]): Promise<UsageReport> {
   for (const id of disabled) {
     if (!USAGE_PROVIDERS.includes(id)) {
-      throw new Error(`Неизвестный провайдер лимитов "${id}"; ожидаются claude, codex, zai. Ничего не запрошено.`)
+      throw new Error(`Неизвестный провайдер лимитов "${id}"; ожидаются ${USAGE_PROVIDERS.join(', ')}. Ничего не запрошено.`)
     }
   }
   const skip = new Set(disabled)
@@ -245,6 +301,7 @@ export async function getUsage(distro: string, disabled: UsageProviderId[]): Pro
   if (!skip.has('claude')) jobs.push(['claude', claudeUsage(home, distro)])
   if (!skip.has('codex')) jobs.push(['codex', codexUsage(home, distro)])
   if (!skip.has('zai')) jobs.push(['zai', zaiUsage(home, distro)])
+  if (!skip.has('kimi')) jobs.push(['kimi', kimiUsage(home, distro)])
   const report: UsageReport = {}
   await Promise.all(jobs.map(async ([id, job]) => (report[id] = await job)))
   return report
